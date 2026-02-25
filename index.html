@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>待辦事項進度追蹤器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { background-color: #f3f4f6; -webkit-tap-highlight-color: transparent; }
+        .task-card { transition: transform 0.2s; border-left: 4px solid #3b82f6; }
+        .task-card:active { transform: scale(0.98); }
+        .urgent-card { border-left-color: #ef4444; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-md mx-auto">
+        <header class="mb-6">
+            <h1 class="text-2xl font-bold text-gray-800">進度追蹤器</h1>
+            <p class="text-gray-500 text-sm">數據將儲存於您的手機瀏覽器</p>
+        </header>
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm mb-6 border border-gray-100">
+            <div class="space-y-3">
+                <input id="taskName" type="text" placeholder="要做什麼呢？" class="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <div class="flex space-x-2">
+                    <input id="taskDate" type="date" class="flex-1 p-3 rounded-xl border border-gray-200 text-sm">
+                    <input id="taskTime" type="time" class="flex-1 p-3 rounded-xl border border-gray-200 text-sm">
+                </div>
+                <button onclick="addTask()" class="w-full bg-blue-600 text-white font-bold py-3 rounded-xl active:bg-blue-800 transition">
+                    確認新增
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-blue-50 p-4 rounded-2xl mb-6 border border-blue-100 flex items-center justify-between">
+            <div class="flex items-center space-x-2 flex-1">
+                <span class="text-xs font-bold text-blue-800">截止前：</span>
+                <input id="filterDate" type="date" onchange="filterTasks()" class="bg-transparent text-sm focus:outline-none border-b border-blue-200">
+            </div>
+            <button onclick="renderTasks()" class="text-blue-600 text-xs font-bold ml-2">顯示全部</button>
+        </div>
+
+        <div id="taskList" class="space-y-4"></div>
+    </div>
+
+    <script>
+        // 初始化：從本地儲存讀取資料
+        let tasks = JSON.parse(localStorage.getItem('my_task_data') || '[]');
+
+        function saveToLocal() {
+            localStorage.setItem('my_task_data', JSON.stringify(tasks));
+        }
+
+        function addTask() {
+            const name = document.getElementById('taskName').value;
+            const date = document.getElementById('taskDate').value;
+            const time = document.getElementById('taskTime').value;
+
+            if (!name || !date || !time) {
+                alert('請完整填寫名稱與時間！');
+                return;
+            }
+
+            const newTask = {
+                id: Date.now(),
+                name: name,
+                deadline: `${date}T${time}`,
+                completed: false
+            };
+
+            tasks.push(newTask);
+            saveToLocal();
+            renderTasks();
+            document.getElementById('taskName').value = '';
+        }
+
+        function calculateRemaining(deadlineStr) {
+            const deadline = new Date(deadlineStr);
+            const now = new Date();
+            const diff = deadline - now;
+
+            if (diff <= 0) return { text: "⚠️ 時間已過", color: "text-red-600", urgent: true };
+
+            const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+            let color = "text-green-600";
+            if (days < 1) color = "text-red-500 font-bold animate-pulse";
+            else if (days < 3) color = "text-orange-500 font-bold";
+
+            return { text: `剩餘 ${days} 天 ${hours} 小時`, color: color, urgent: days < 1 };
+        }
+
+        function renderTasks(filteredTasks = null) {
+            const listToDisplay = filteredTasks || tasks;
+            const listElement = document.getElementById('taskList');
+            listElement.innerHTML = '';
+
+            const sorted = [...listToDisplay].sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+
+            sorted.forEach(task => {
+                const countdown = calculateRemaining(task.deadline);
+                const card = document.createElement('div');
+                card.className = `task-card bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex justify-between items-center ${countdown.urgent ? 'urgent-card' : ''}`;
+                
+                card.innerHTML = `
+                    <div>
+                        <h3 class="font-bold text-gray-800">${task.name}</h3>
+                        <p class="text-[10px] text-gray-400 mt-1">截止：${new Date(task.deadline).toLocaleString()}</p>
+                        <p class="text-sm mt-1 ${countdown.color}">${countdown.text}</p>
+                    </div>
+                    <button onclick="deleteTask(${task.id})" class="text-gray-300 hover:text-red-500 p-2">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                `;
+                listElement.appendChild(card);
+            });
+
+            if (sorted.length === 0) {
+                listElement.innerHTML = '<p class="text-center text-gray-400 py-10">目前沒有事項</p>';
+            }
+        }
+
+        function filterTasks() {
+            const filterDateVal = document.getElementById('filterDate').value;
+            if (!filterDateVal) return;
+            const filterDeadline = new Date(`${filterDateVal}T23:59:59`);
+            const filtered = tasks.filter(task => new Date(task.deadline) <= filterDeadline);
+            renderTasks(filtered);
+        }
+
+        function deleteTask(id) {
+            if(confirm('確定要刪除嗎？')) {
+                tasks = tasks.filter(t => t.id !== id);
+                saveToLocal();
+                renderTasks();
+            }
+        }
+
+        // 每分鐘更新
+        setInterval(renderTasks, 60000);
+        renderTasks();
+    </script>
+</body>
+</html>
